@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>文档扫描与透视矫正 · CV Workbench</title>
+  <script>
+    (function () {
+      try {
+        var mode = localStorage.getItem('cv_theme_mode') || 'auto';
+        var h = new Date().getHours();
+        var theme = mode === 'auto' ? (h >= 6 && h < 18 ? 'light' : 'dark') : mode;
+        document.documentElement.setAttribute('data-theme', theme);
+        document.documentElement.setAttribute('data-theme-mode', mode);
+        document.documentElement.classList.add('is-empty');
+      } catch (e) {
+        document.documentElement.setAttribute('data-theme', 'light');
+        document.documentElement.classList.add('is-empty');
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="brand" id="brandHomeBtn" title="返回首页背景预览">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3" />
+            <polygon points="7,8 17,6.5 18,17.5 6,16" stroke-dasharray="2 2" opacity="0.55" />
+            <rect x="8.5" y="9" width="7" height="6" rx="0.5" fill="currentColor" fill-opacity="0.14" />
+          </svg>
+        </div>
+        <div>
+          <h1>智能文档扫描与透视矫正</h1>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="sample-group" role="group" aria-label="内置示例">
+          <span class="group-label">示例:</span>
+          <button class="btn-chip" data-sample="report">讲义</button>
+          <button class="btn-chip" data-sample="board">黑板</button>
+          <button class="btn-chip" data-sample="card">证件</button>
+        </div>
+
+        <label class="btn btn-secondary" for="fileInput">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          上传图片
+        </label>
+        <input type="file" id="fileInput" accept="image/*" hidden />
+
+        <button class="btn btn-secondary btn-theme" id="themeToggleBtn" type="button" title="切换昼夜主题（默认自动：06:00–18:00 白天 / 18:00–06:00 夜晚）">
+          自动·日
+        </button>
+
+        <button class="btn btn-secondary" id="cameraBtn" type="button">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+          拍照
+        </button>
+
+        <div class="export-dropdown">
+          <button class="btn btn-primary" id="exportPngBtn" type="button">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            导出 PNG
+          </button>
+          <button class="btn btn-primary btn-split" id="exportMenuBtn" type="button" aria-label="更多导出格式">▾</button>
+          <div class="export-menu" id="exportMenu" hidden>
+            <button type="button" data-export="png">导出 PNG（无损清晰）</button>
+            <button type="button" data-export="jpg">导出 JPG（体积更小）</button>
+            <button type="button" data-export="pdf">导出 A4 PDF（适合打印）</button>
+            <button type="button" data-export="multi-pdf" id="exportMenuMultiPdf" disabled>合并导出多页 PDF（0 页）</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Status / Hint Strip -->
+    <div class="status-bar" id="statusBar">
+      <span class="status-dot" id="statusDot"></span>
+      <span id="statusText">点击上方示例（讲义 / 黑板 / 证件），或上传图片 / 拍照开始处理。</span>
+      <span class="status-metrics" id="statusMetrics"></span>
+    </div>
+
+    <!-- Main Dual-Canvas Workbench -->
+    <main class="workspace" id="workspace">
+      <!-- Left: Source & Corner Detection -->
+      <section class="panel" id="sourcePanel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <span class="step-badge">01</span>
+            <h2>原图与角点标定</h2>
+          </div>
+          <div class="segmented" role="tablist" aria-label="可视化阶段">
+            <button class="seg-btn active" data-stage="source" type="button">原图</button>
+            <button class="seg-btn" data-stage="gray" type="button">灰度</button>
+            <button class="seg-btn" data-stage="edges" type="button">边缘</button>
+            <button class="seg-btn" data-stage="mask" type="button">掩膜</button>
+          </div>
+        </div>
+
+        <div class="canvas-stage drop-target" id="sourceStage">
+          <canvas id="sourceCanvas" hidden></canvas>
+          <canvas id="overlayCanvas" hidden></canvas>
+          <div class="drop-hint" id="dropHint" hidden>
+            <div>释放以上传图像进行检测与矫正</div>
+          </div>
+          <!-- Magnifying loupe during drag -->
+          <div class="loupe" id="loupe" hidden>
+            <canvas id="loupeCanvas" width="132" height="132"></canvas>
+            <div class="loupe-label" id="loupeLabel">TL (0, 0)</div>
+          </div>
+        </div>
+
+        <div class="panel-footer">
+          <div class="footer-group">
+            <button class="btn-tool" id="autoDetectBtn" type="button" title="重新运行边缘检测与四边形拟合">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/><path d="M11 8v6M8 11h6"/></svg>
+              自动检测角点
+            </button>
+            <button class="btn-tool" id="resetQuadBtn" type="button">重置四角</button>
+            <button class="btn-tool" id="rotateSrcBtn" type="button">旋转 90°</button>
+          </div>
+          <div class="footer-group">
+            <span class="hint-inline">支持拖放图片 / 手机触控拖拽</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: Rectified & Enhanced Output -->
+      <section class="panel" id="resultPanel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <span class="step-badge">02</span>
+            <h2>透视矫正与增强结果</h2>
+          </div>
+          <div class="segmented" role="tablist" aria-label="输出模式">
+            <button class="seg-btn" data-filter="original" type="button">原彩</button>
+            <button class="seg-btn active" data-filter="magic" type="button">去阴影增白</button>
+            <button class="seg-btn" data-filter="gray" type="button">高清灰度</button>
+            <button class="seg-btn" data-filter="bw" type="button">扫描黑白</button>
+          </div>
+        </div>
+
+        <div class="canvas-stage result-stage" id="resultStage">
+          <div class="compare-wrap" id="compareWrap" hidden>
+            <canvas id="resultCanvas"></canvas>
+            <canvas id="compareOrigCanvas" class="compare-overlay"></canvas>
+            <div class="compare-divider" id="compareDivider" hidden>
+              <div class="compare-handle">⇄</div>
+              <span class="compare-tag tag-left">增强前</span>
+              <span class="compare-tag tag-right">增强后</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-controls">
+          <div class="control-row">
+            <label class="ctrl-item">
+              <span>比例</span>
+              <select id="aspectSelect">
+                <option value="auto">自动估算</option>
+                <option value="a4">A4 竖版 (1:1.414)</option>
+                <option value="a4-land">A4 横版 (1.414:1)</option>
+                <option value="16-9">黑板/屏幕 (16:9)</option>
+                <option value="card">名片/证件 (85.6:54)</option>
+              </select>
+            </label>
+
+            <label class="ctrl-item">
+              <span>插值</span>
+              <select id="interpSelect">
+                <option value="bilinear">双线性插值 (推荐)</option>
+                <option value="nearest">最近邻 (对比锯齿)</option>
+              </select>
+            </label>
+
+            <label class="toggle-item">
+              <input type="checkbox" id="compareToggle" />
+              <span>增强前后对比</span>
+            </label>
+
+            <button class="btn-tool btn-compact" id="rotateOutBtn" type="button">输出旋转</button>
+            <button class="btn-tool btn-compact btn-tool-accent" id="addPageQuickBtn" type="button" title="将当前矫正结果加入下方多页文档集">+ 加入多页</button>
+          </div>
+
+          <div class="sliders-row">
+            <label class="slider-item">
+              <div class="slider-head"><span>对比度</span><strong id="contrastVal">1.15</strong></div>
+              <input type="range" id="contrastSlider" min="0.7" max="2.2" step="0.05" value="1.15" />
+            </label>
+            <label class="slider-item">
+              <div class="slider-head"><span>亮度</span><strong id="brightnessVal">0</strong></div>
+              <input type="range" id="brightnessSlider" min="-60" max="60" step="2" value="0" />
+            </label>
+            <label class="slider-item">
+              <div class="slider-head"><span>锐化</span><strong id="sharpenVal">0.35</strong></div>
+              <input type="range" id="sharpenSlider" min="0" max="1.2" step="0.05" value="0.35" />
+            </label>
+            <label class="slider-item" id="threshControl">
+              <div class="slider-head"><span>二值敏感度</span><strong id="threshVal">12%</strong></div>
+              <input type="range" id="threshSlider" min="3" max="28" step="1" value="12" />
+            </label>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Multi-page Document Queue -->
+    <section class="queue-panel" id="queuePanel" aria-label="多页文档集">
+      <div class="queue-header">
+        <div class="queue-title">
+          <span class="badge-mono">PAGES</span>
+          <h3>多页文档集</h3>
+          <span class="queue-count" id="queueCount">0 页</span>
+          <span class="queue-hint">收集多次扫描结果，拖拽或点击箭头调整顺序后一键合并导出多页 A4 PDF</span>
+        </div>
+        <div class="queue-actions">
+          <button class="btn-tool" id="addPageBtn" type="button">+ 加入当前页</button>
+          <button class="btn-tool" id="clearQueueBtn" type="button" disabled>清空</button>
+          <button class="btn btn-primary btn-queue-export" id="exportMultiPdfBtn" type="button" disabled>导出多页 PDF</button>
+        </div>
+      </div>
+      <div class="queue-body">
+        <div class="queue-empty" id="queueEmpty">暂无已添加页面，点击「+ 加入当前页」或右侧控制栏的「+ 加入多页」即可开始整理多页文档。</div>
+        <div class="queue-list" id="queueList" hidden></div>
+      </div>
+    </section>
+
+    <footer class="site-footer">
+      <span>所有图像处理均在本地浏览器 Canvas 中完成，不会上传任何照片至服务器。</span>
+      <span>算法模块：cv-core.js（零第三方 CV 库依赖）</span>
+    </footer>
+  </div>
+
+  <!-- Camera Capture Modal -->
+  <div class="modal-backdrop" id="cameraModal" hidden>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>调用摄像头拍摄文档</h3>
+        <button class="btn-icon" id="closeCameraBtn" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <video id="cameraVideo" autoplay playsinline muted></video>
+        <p class="camera-hint" id="cameraHint">将文档完整置于取景框内，点击下方按钮捕获画面。</p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="cancelCameraBtn" type="button">取消</button>
+        <button class="btn btn-primary" id="captureBtn" type="button">捕获并自动检测</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PDF Ready Modal (mobile-friendly download / preview / share) -->
+  <div class="modal-backdrop" id="pdfModal" hidden>
+    <div class="modal-card modal-card-sm">
+      <div class="modal-header">
+        <h3>PDF 已生成</h3>
+        <button class="btn-icon" id="closePdfModalBtn" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body pdf-modal-body">
+        <p class="pdf-meta" id="pdfModalMeta">scan.pdf</p>
+        <p class="pdf-warn" id="pdfInAppWarn" hidden>检测到当前为微信 / QQ 等内置浏览器，可能会拦截 PDF 下载或丢失扩展名。建议点击右上角「···」选择<strong>在浏览器中打开</strong>后重新导出。</p>
+        <div class="pdf-actions">
+          <button class="btn btn-primary" id="pdfShareBtn" type="button" hidden>系统分享 / 用其他应用打开</button>
+          <a class="btn btn-secondary" id="pdfDownloadLink" href="#" download="scan.pdf">再次下载 PDF</a>
+          <a class="btn btn-secondary" id="pdfPreviewLink" href="#" target="_blank" rel="noopener">新窗口预览 PDF</a>
+        </div>
+        <p class="pdf-tip">若设备提示「暂无可用打开方式」：手机端可用浏览器打开并点击「分享 / 保存到文件」，或使用 WPS / Adobe / 系统自带阅读器打开；电脑端请将 .pdf 默认应用设为 Edge / Chrome。</p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" id="donePdfModalBtn" type="button">完成</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="cv-core.js"></script>
+  <script src="samples.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
